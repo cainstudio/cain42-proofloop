@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import hashlib, json, subprocess, time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def canonical(obj: Any) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def sha256_obj(obj: Any) -> str:
+    return sha256_bytes(canonical(obj))
+
+
+def run_cmd(command: str, timeout: int = 300) -> dict[str, Any]:
+    t0 = time.time()
+    p = subprocess.run(command, shell=True, text=True, capture_output=True, timeout=timeout)
+    dur = round(time.time() - t0, 3)
+    def trunc(s: str, n: int = 8000) -> str:
+        return s if len(s) <= n else s[:n] + f"\n...<truncated {len(s)-n} chars>"
+    return {
+        "command": command,
+        "exit_code": p.returncode,
+        "passed": p.returncode == 0,
+        "duration_s": dur,
+        "stdout": trunc(p.stdout),
+        "stderr": trunc(p.stderr),
+        "ts": now_iso(),
+    }
+
+
+def new_case(title: str, description: str = "", repro_command: str = "", full_command: str = "") -> dict[str, Any]:
+    return {
+        "type": "cain42.proofloop.case.v1",
+        "title": title,
+        "description": description,
+        "created_at": now_iso(),
+        "repro_command": repro_command,
+        "full_command": full_command,
+        "before": None,
+        "after": None,
+        "verdict": "PENDING",
+    }
+
+
+def record_before(case: dict[str, Any], repro_command: str | None = None, timeout: int = 300) -> dict[str, Any]:
+    cmd = repro_command or case.get("repro_command")
+    if not cmd:
+        raise ValueError("repro_command is required")
+    case["repro_command"] = cmd
+    result = run_cmd(cmd, timeout=timeout)
+    case["before"] = result
+    case["verdict"] = "PENDING"
+    return case
+
+
+def record_after(case: dict[str, Any], repro_command: str | None = None, full_command: str | None = None, timeout: int = 300) -> dict[str, Any]:
+    repro = repro_command or case.get("repro_command")
+    full = full_command or case.get("full_command")
+    if not repro:
+        raise ValueError("repro_command is required")
+    case["repro_command"] = repro
+    if full:
+        case["full_command"] = full
+    repro_result = run_cmd(repro, timeout=timeout)
+    full_result = run_cmd(full, timeout=timeout) if full else None
+    case["after"] = {"repro": repro_result, "full": full_result, "ts": now_iso()}
+
+    before_failed = bool(case.get("before")) and case["before"]["exit_code"] != 0
+    repro_passed = repro_result["exit_code"] == 0
+    full_ok = (full_result is None) or (full_result["exit_code"] == 0)
+    case["verdict"] = "PROVED" if (before_failed and repro_passed and full_ok) else "NOT_PROVED"
+    return case
+
+
+def write_bundle(case: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    case_path = out / "case.json"
+    summary = {
+        "type": "cain42.proofloop.summary.v1",
+        "title": case.get("title"),
+        "verdict": case.get("verdict"),
+        "repro_command": case.get("repro_command"),
+        "full_command": case.get("full_command"),
+        "before_exit_code": (case.get("before") or {}).get("exit_code"),
+        "after_repro_exit_code": ((case.get("after") or {}).get("repro") or {}).get("exit_code"),
+        "after_full_exit_code": (((case.get("after") or {}).get("full") or {}).get("exit_code")),
+        "generated_at": now_iso(),
+        "case_sha256": sha256_obj(case),
+    }
+    summary_path = out / "summary.json"
+    case_path.write_text(json.dumps(case, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest = {
+        "type": "cain42.proofloop.manifest.v1",
+        "files": []
+    }
+    for p in [case_path, summary_path]:
+        manifest["files"].append({"path": p.name, "sha256": sha256_bytes(p.read_bytes()), "bytes": p.stat().st_size})
+    manifest["manifest_sha256"] = sha256_obj(manifest)
+    (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
+    out = Path(out_dir)
+    issues = []
+    manifest_path = out / "manifest.json"
+    if not manifest_path.exists():
+        return {"ok": False, "issues": [{"type": "missing", "path": "manifest.json"}]}
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    m = dict(manifest)
+    claimed = m.pop("manifest_sha256", None)
+    if claimed and sha256_obj(m) != claimed:
+        issues.append({"type": "manifest_hash", "message": "manifest_sha256 mismatch"})
+    for entry in manifest.get("files", []):
+        p = out / entry["path"]
+        if not p.exists():
+            issues.append({"type": "missing", "path": entry["path"]})
+            continue
+        actual = sha256_bytes(p.read_bytes())
+        if actual != entry.get("sha256"):
+            issues.append({"type": "file_hash", "path": entry["path"], "expected": entry.get("sha256"), "actual": actual})
+    # semantic check
+    case_path = out / "case.json"
+    if case_path.exists():
+        case = json.loads(case_path.read_text(encoding="utf-8"))
+        before = case.get("before")
+        after = case.get("after") or {}
+        repro = after.get("repro")
+        full = after.get("full")
+        if not before or before.get("exit_code") == 0:
+            issues.append({"type": "semantic", "message": "before.repro must exist and fail (exit_code != 0)"})
+        if not repro or repro.get("exit_code") != 0:
+            issues.append({"type": "semantic", "message": "after.repro must exist and pass (exit_code == 0)"})
+        if full is not None and full.get("exit_code") != 0:
+            issues.append({"type": "semantic", "message": "after.full exists but did not pass"})
+        if case.get("verdict") != "PROVED" and not any(i["type"]=="semantic" for i in issues):
+            issues.append({"type": "semantic", "message": f"verdict is {case.get('verdict')!r}, expected PROVED"})
+    return {"ok": len(issues) == 0, "issues": issues}

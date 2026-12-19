@@ -1,0 +1,82 @@
+# CAIN-42 PROOFLOOP (Open Core)
+
+**Prove a fix worked. Don’t just trust "it passes now."**
+
+PROOFLOOP captures a reproducible defect, records a failing test/command *before* the fix, reruns it *after* the fix, optionally runs the full suite, and writes a verifiable proof bundle.
+
+This is **Open Core #4** in the CAIN-42 open-core series by FIRME AI CORPORATION.
+
+## Why this exists
+
+AI agents can say "fixed" while changing the wrong thing, weakening tests, or hiding regressions. PROOFLOOP creates evidence:
+
+1. **Before:** repro/test fails
+2. **Fix applied**
+3. **After:** repro/test passes (and full tests pass)
+4. **Bundle:** hashes + manifest for offline verification
+
+## 60-second quickstart
+
+```bash
+git clone https://github.com/cainstudio/cain42-proofloop.git
+cd cain42-proofloop
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
+```
+
+Run a proof loop:
+
+```bash
+proofloop init --case case.json --title "Fix off-by-one" --repro "pytest tests/test_bug.py -q"
+proofloop record-before --case case.json
+# ... apply the fix ...
+proofloop record-after --case case.json --full "pytest -q"
+proofloop bundle --case case.json --out bundle/
+proofloop verify bundle/
+```
+
+## One-shot mode
+
+If you can run the before/after around a fix step manually or in CI, use explicit commands:
+
+```bash
+# after you have prepared the failing state in the working tree
+proofloop run --case case.json --title "Fix bug" --repro "pytest tests/test_bug.py -q" --full "pytest -q" --out bundle/
+```
+
+(`run` expects the repro to fail at the "before" step; run it when the bug is currently reproduced.)
+
+## What the bundle contains
+
+```text
+bundle/
+  case.json      # full record (commands, outputs, timestamps, verdict)
+  summary.json   # small human/machine summary
+  manifest.json  # SHA-256 hashes of bundle files
+```
+
+Verify integrity + proof semantics:
+
+```bash
+proofloop verify bundle/
+```
+
+Verification fails if files are tampered with, if the before step did not fail, if the repro did not pass after, or if the full suite failed.
+
+## What this proves (and what it doesn’t)
+
+**Proves (locally, with evidence):** the named repro command failed before and passed after, and optional full tests passed after.  
+**Does not prove:** the fix is correct for all cases, the tests are good, or the environment was trusted. Pair with [cain42-falsework](https://github.com/cainstudio/cain42-falsework) to detect fake tests.
+
+## Open core boundary
+
+**Open (this repo):** local case runner, bundle format, verifier, CLI.  
+**Commercial/hosted (separate):** CI/PR orchestration, multi-repo workflows, approvals, hosted evidence vault, team dashboards.
+
+## Status
+
+v0.1.0 open-core preview. No AGI claims. No third-party certification claimed.
+
+## License
+
+Apache-2.0 © 2026 FIRME AI CORPORATION. See [LICENSE](LICENSE).
