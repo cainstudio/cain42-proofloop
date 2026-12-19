@@ -40,11 +40,21 @@ proofloop verify bundle/
 If you can run the before/after around a fix step manually or in CI, use explicit commands:
 
 ```bash
-# after you have prepared the failing state in the working tree
-proofloop run --case case.json --title "Fix bug" --repro "pytest tests/test_bug.py -q" --full "pytest -q" --out bundle/
+# 1) initialize case
+proofloop init --case case.json --title "Fix bug" --repro "pytest tests/test_bug.py -q" --full "pytest -q"
+
+# 2) record failing-before state (bug must be reproduced)
+proofloop record-before --case case.json
+
+# 3) apply the fix, then record after state
+proofloop record-after --case case.json
+
+# 4) write and verify bundle
+proofloop bundle --case case.json --out bundle/
+proofloop verify bundle/
 ```
 
-(`run` expects the repro to fail at the "before" step; run it when the bug is currently reproduced.)
+`run` exists as a one-shot command, but the stepwise workflow above is recommended because it captures the real before/after states around your fix.
 
 ## What the bundle contains
 
