@@ -11,11 +11,25 @@ def code(r):
     c=r.get('exit_code') if isinstance(r,dict) else None
     return c if type(c) is int else None
 
+def load(p):
+    """Refuses a repeated key: one reader would see the first value and another the last."""
+    def pairs(items):
+        if len({k for k,_ in items})!=len(items): raise ValueError('a key appears twice')
+        return dict(items)
+    d=json.loads(p.read_text(encoding='utf-8'),object_pairs_hook=pairs)
+    if not isinstance(d,dict): raise ValueError('not a JSON object')
+    return d
+
 def verify(dir_path):
     out=Path(dir_path); issues=[]
     mpath=out/'manifest.json'
     if not mpath.exists(): return {'ok':False,'issues':[{'type':'missing','path':'manifest.json'}]}
-    manifest=json.loads(mpath.read_text())
+    data={}
+    for n in ('manifest.json','case.json','summary.json'):
+        if (out/n).exists():
+            try: data[n]=load(out/n)
+            except (ValueError,OSError) as e: return {'ok':False,'issues':[{'type':'json','path':n,'message':str(e)}]}
+    manifest=data['manifest.json']
     m=dict(manifest); claimed=m.pop('manifest_sha256',None)
     if hashlib.sha256(canon(m)).hexdigest()!=claimed:
         issues.append({'type':'manifest_hash','message':'manifest_sha256 mismatch'})
@@ -28,11 +42,12 @@ def verify(dir_path):
         if sha(p)!=e.get('sha256'): issues.append({'type':'file_hash','path':e['path']})
     case_path=out/'case.json'
     if case_path.exists():
-        case=json.loads(case_path.read_text())
+        case=data['case.json']
         before=case.get('before'); after=case.get('after') or {}; repro=after.get('repro'); full=after.get('full')
-        spath=out/'summary.json'; summary=json.loads(spath.read_text()) if spath.exists() else {}
+        summary=data.get('summary.json',{})
         if summary.get('case_sha256')!=hashlib.sha256(canon(case)).hexdigest() or any(summary.get(k)!=case.get(k) for k in ('title','verdict')): issues.append({'type':'semantic','message':'summary.json does not describe case.json'})
         if before and repro and not before.get('command')==repro.get('command')==case.get('repro_command'): issues.append({'type':'semantic','message':'the command before the fix is not the command after it'})
+        if not isinstance(case.get('repro_command'),str) or not case['repro_command'].strip(): issues.append({'type':'semantic','message':'repro_command is empty'})
         if code(before) in (None,0): issues.append({'type':'semantic','message':'before must fail'})
         if code(repro)!=0: issues.append({'type':'semantic','message':'after.repro must pass'})
         if full is not None and code(full)!=0: issues.append({'type':'semantic','message':'after.full must pass'})
