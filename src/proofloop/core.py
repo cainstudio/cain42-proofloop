@@ -114,6 +114,12 @@ def write_bundle(case: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
     return manifest
 
 
+def _code(result: Any) -> int | None:
+    """The exit code, only if it is a real integer. Missing, text, true and false are not exit codes."""
+    code = result.get("exit_code") if isinstance(result, dict) else None
+    return code if type(code) is int else None
+
+
 def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
     out = Path(out_dir)
     issues = []
@@ -129,7 +135,13 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
     for name in ("case.json", "summary.json"):
         if name not in listed:
             issues.append({"type": "missing", "path": name, "message": "not listed in the manifest"})
+    for name in sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if not p.is_dir() and p != manifest_path):
+        if name not in listed:
+            issues.append({"type": "unlisted", "path": name, "message": "not listed in the manifest"})
     for entry in manifest.get("files", []):
+        if entry["path"] not in ("case.json", "summary.json"):
+            issues.append({"type": "path", "path": entry["path"], "message": "a bundle holds case.json and summary.json only"})
+            continue
         p = out / entry["path"]
         if not p.exists():
             issues.append({"type": "missing", "path": entry["path"]})
@@ -151,11 +163,11 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
             issues.append({"type": "semantic", "message": "summary.json does not describe case.json"})
         if before and repro and not (before.get("command") == repro.get("command") == case.get("repro_command")):
             issues.append({"type": "semantic", "message": "the command before the fix is not the command after it"})
-        if not before or before.get("exit_code") == 0:
+        if _code(before) in (None, 0):
             issues.append({"type": "semantic", "message": "before.repro must exist and fail (exit_code != 0)"})
-        if not repro or repro.get("exit_code") != 0:
+        if _code(repro) != 0:
             issues.append({"type": "semantic", "message": "after.repro must exist and pass (exit_code == 0)"})
-        if full is not None and full.get("exit_code") != 0:
+        if full is not None and _code(full) != 0:
             issues.append({"type": "semantic", "message": "after.full exists but did not pass"})
         if case.get("verdict") != "PROVED" and not any(i["type"]=="semantic" for i in issues):
             issues.append({"type": "semantic", "message": f"verdict is {case.get('verdict')!r}, expected PROVED"})
