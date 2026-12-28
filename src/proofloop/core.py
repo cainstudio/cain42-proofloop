@@ -79,7 +79,8 @@ def record_after(case: dict[str, Any], repro_command: str | None = None, full_co
     before_failed = bool(case.get("before")) and case["before"]["exit_code"] != 0
     repro_passed = repro_result["exit_code"] == 0
     full_ok = (full_result is None) or (full_result["exit_code"] == 0)
-    case["verdict"] = "PROVED" if (before_failed and repro_passed and full_ok) else "NOT_PROVED"
+    same_command = bool(case.get("before")) and case["before"].get("command") == repro_result["command"]
+    case["verdict"] = "PROVED" if (same_command and before_failed and repro_passed and full_ok) else "NOT_PROVED"
     return case
 
 
@@ -122,8 +123,12 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     m = dict(manifest)
     claimed = m.pop("manifest_sha256", None)
-    if claimed and sha256_obj(m) != claimed:
+    if sha256_obj(m) != claimed:
         issues.append({"type": "manifest_hash", "message": "manifest_sha256 mismatch"})
+    listed = {entry.get("path") for entry in manifest.get("files", [])}
+    for name in ("case.json", "summary.json"):
+        if name not in listed:
+            issues.append({"type": "missing", "path": name, "message": "not listed in the manifest"})
     for entry in manifest.get("files", []):
         p = out / entry["path"]
         if not p.exists():
@@ -140,6 +145,12 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
         after = case.get("after") or {}
         repro = after.get("repro")
         full = after.get("full")
+        summary_path = out / "summary.json"
+        summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+        if summary.get("case_sha256") != sha256_obj(case) or summary.get("title") != case.get("title") or summary.get("verdict") != case.get("verdict"):
+            issues.append({"type": "semantic", "message": "summary.json does not describe case.json"})
+        if before and repro and not (before.get("command") == repro.get("command") == case.get("repro_command")):
+            issues.append({"type": "semantic", "message": "the command before the fix is not the command after it"})
         if not before or before.get("exit_code") == 0:
             issues.append({"type": "semantic", "message": "before.repro must exist and fail (exit_code != 0)"})
         if not repro or repro.get("exit_code") != 0:

@@ -4,7 +4,7 @@ import json, hashlib, sys
 from pathlib import Path
 
 def sha(p:Path): return hashlib.sha256(p.read_bytes()).hexdigest()
-def canon(obj): return json.dumps(obj,sort_keys=True,separators=(',',':')).encode()
+def canon(obj): return json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
 
 def verify(dir_path):
     out=Path(dir_path); issues=[]
@@ -12,8 +12,9 @@ def verify(dir_path):
     if not mpath.exists(): return {'ok':False,'issues':[{'type':'missing','path':'manifest.json'}]}
     manifest=json.loads(mpath.read_text())
     m=dict(manifest); claimed=m.pop('manifest_sha256',None)
-    if claimed and hashlib.sha256(canon(m)).hexdigest()!=claimed:
+    if hashlib.sha256(canon(m)).hexdigest()!=claimed:
         issues.append({'type':'manifest_hash','message':'manifest_sha256 mismatch'})
+    for n in sorted({'case.json','summary.json'}-{e.get('path') for e in manifest.get('files',[])}): issues.append({'type':'missing','path':n,'message':'not listed in the manifest'})
     for e in manifest.get('files',[]):
         p=out/e['path']
         if not p.exists(): issues.append({'type':'missing','path':e['path']}); continue
@@ -22,6 +23,9 @@ def verify(dir_path):
     if case_path.exists():
         case=json.loads(case_path.read_text())
         before=case.get('before'); after=case.get('after') or {}; repro=after.get('repro'); full=after.get('full')
+        spath=out/'summary.json'; summary=json.loads(spath.read_text()) if spath.exists() else {}
+        if summary.get('case_sha256')!=hashlib.sha256(canon(case)).hexdigest() or any(summary.get(k)!=case.get(k) for k in ('title','verdict')): issues.append({'type':'semantic','message':'summary.json does not describe case.json'})
+        if before and repro and not before.get('command')==repro.get('command')==case.get('repro_command'): issues.append({'type':'semantic','message':'the command before the fix is not the command after it'})
         if not before or before.get('exit_code')==0: issues.append({'type':'semantic','message':'before must fail'})
         if not repro or repro.get('exit_code')!=0: issues.append({'type':'semantic','message':'after.repro must pass'})
         if full is not None and full.get('exit_code')!=0: issues.append({'type':'semantic','message':'after.full must pass'})
