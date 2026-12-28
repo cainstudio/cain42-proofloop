@@ -114,6 +114,17 @@ def write_bundle(case: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
     return manifest
 
 
+NEVER_RAN = ("no such file or directory", "can't open file", "command not found", "not found\n", "cannot find the path")
+
+
+def _never_ran(result: Any) -> bool:
+    """True when the recorded command could not start at all. Then its failure proves nothing about the bug."""
+    if not isinstance(result, dict): return False
+    if _code(result) in (126, 127): return True
+    text = (str(result.get("stderr", "")) + str(result.get("stdout", ""))).lower()
+    return any(mark in text for mark in NEVER_RAN)
+
+
 def _code(result: Any) -> int | None:
     """The exit code, only if it is a real integer. Missing, text, true and false are not exit codes."""
     code = result.get("exit_code") if isinstance(result, dict) else None
@@ -185,6 +196,8 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
             issues.append({"type": "semantic", "message": "repro_command is empty"})
         if _code(before) in (None, 0):
             issues.append({"type": "semantic", "message": "before.repro must exist and fail (exit_code != 0)"})
+        elif _never_ran(before):
+            issues.append({"type": "semantic", "message": "before.repro did not run at all (missing file or command); its failure proves nothing"})
         if _code(repro) != 0:
             issues.append({"type": "semantic", "message": "after.repro must exist and pass (exit_code == 0)"})
         if full is not None and _code(full) != 0:
