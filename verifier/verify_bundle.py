@@ -6,6 +6,14 @@ from pathlib import Path
 def sha(p:Path): return hashlib.sha256(p.read_bytes()).hexdigest()
 def canon(obj): return json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
 
+NEVER_RAN = ("no such file or directory", "can't open file", "command not found", "not found\n", "cannot find the path")
+
+def never_ran(r):
+    """True when the recorded command could not start at all."""
+    if not isinstance(r,dict): return False
+    if code(r) in (126,127): return True
+    t=(str(r.get('stderr',''))+str(r.get('stdout',''))).lower(); return any(m in t for m in NEVER_RAN)
+
 def code(r):
     """The exit code, only if it is a real integer."""
     c=r.get('exit_code') if isinstance(r,dict) else None
@@ -49,6 +57,7 @@ def verify(dir_path):
         if before and repro and not before.get('command')==repro.get('command')==case.get('repro_command'): issues.append({'type':'semantic','message':'the command before the fix is not the command after it'})
         if not isinstance(case.get('repro_command'),str) or not case['repro_command'].strip(): issues.append({'type':'semantic','message':'repro_command is empty'})
         if code(before) in (None,0): issues.append({'type':'semantic','message':'before must fail'})
+        elif never_ran(before): issues.append({'type':'semantic','message':'before did not run at all (missing file or command)'})
         if code(repro)!=0: issues.append({'type':'semantic','message':'after.repro must pass'})
         if full is not None and code(full)!=0: issues.append({'type':'semantic','message':'after.full must pass'})
         if case.get('verdict')!='PROVED': issues.append({'type':'semantic','message':'verdict not PROVED'})

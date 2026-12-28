@@ -84,7 +84,9 @@ Verification fails if a file no longer fits the manifest, if the before step did
 - **Tests:** 28. Run `pip install -e . pytest && pytest`.
 - **Fixed on 28 December 2026:** a different command after the fix than before it was accepted as proof, and `verify` accepted a manifest that left files out.
 - **Also fixed, found while preparing Scan 15:** a bundle passed when an exit code was missing, text or `false`, when it held an unlisted file, and when its manifest named a file outside the bundle.
-- **Fixed after the Scan 15 audit:** a repeated JSON key and an empty command are refused. **Still open:** bundles are not signed, so a wholly invented bundle, or an edited one with new hashes, passes.
+- **Changed after the Scan 15 audit:** a repeated JSON key and an empty command are refused.
+- **Changed after the Scan 16 audit:** the audit found that a "before" run which never started at all, such as `python3 missing.py` exiting 2 because the file is not there, counted as the reproduced failure and gave `PROVED`. A before run that exits 126 or 127, or whose output says the file or command was not found, is now refused. **This reads the output as text, so a program that prints those words itself is refused too, and one that fails silently in some other way still passes.**
+- **Still open:** bundles are not signed, so a wholly invented bundle, or an edited one with new hashes, passes.
 - **Still open:** bundles are not signed. Someone who invents a record and writes a new bundle gets a valid one. `verify` shows damage and contradictions, not who made the bundle or that the commands really ran.
 
 **Independent checks: none.** All tests are our own. What FIRME AI claims about CAIN-42, with evidence and failures, is kept in one place: [status](https://github.com/cainstudio/cain-42-public-evidence/blob/main/README.md). This repository holds no result of the CAIN-42 research.
