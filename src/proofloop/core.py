@@ -120,13 +120,32 @@ def _code(result: Any) -> int | None:
     return code if type(code) is int else None
 
 
+def _strict_json(path: Path) -> Any:
+    """Refuses a repeated key: one reader would see the first value and another the last."""
+    def pairs(items):
+        if len({k for k, _ in items}) != len(items):
+            raise ValueError("a key appears twice")
+        return dict(items)
+    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return data
+
+
 def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
     out = Path(out_dir)
     issues = []
     manifest_path = out / "manifest.json"
     if not manifest_path.exists():
         return {"ok": False, "issues": [{"type": "missing", "path": "manifest.json"}]}
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data = {}
+    for name in ("manifest.json", "case.json", "summary.json"):
+        if (out / name).exists():
+            try:
+                data[name] = _strict_json(out / name)
+            except (ValueError, OSError) as error:
+                return {"ok": False, "issues": [{"type": "json", "path": name, "message": str(error)}]}
+    manifest = data["manifest.json"]
     m = dict(manifest)
     claimed = m.pop("manifest_sha256", None)
     if sha256_obj(m) != claimed:
@@ -152,17 +171,18 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
     # semantic check
     case_path = out / "case.json"
     if case_path.exists():
-        case = json.loads(case_path.read_text(encoding="utf-8"))
+        case = data["case.json"]
         before = case.get("before")
         after = case.get("after") or {}
         repro = after.get("repro")
         full = after.get("full")
-        summary_path = out / "summary.json"
-        summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+        summary = data.get("summary.json", {})
         if summary.get("case_sha256") != sha256_obj(case) or summary.get("title") != case.get("title") or summary.get("verdict") != case.get("verdict"):
             issues.append({"type": "semantic", "message": "summary.json does not describe case.json"})
         if before and repro and not (before.get("command") == repro.get("command") == case.get("repro_command")):
             issues.append({"type": "semantic", "message": "the command before the fix is not the command after it"})
+        if not isinstance(case.get("repro_command"), str) or not case["repro_command"].strip():
+            issues.append({"type": "semantic", "message": "repro_command is empty"})
         if _code(before) in (None, 0):
             issues.append({"type": "semantic", "message": "before.repro must exist and fail (exit_code != 0)"})
         if _code(repro) != 0:
