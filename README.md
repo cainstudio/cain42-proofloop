@@ -2,7 +2,7 @@
 
 **Prove a fix worked. Don’t just trust "it passes now."**
 
-PROOFLOOP captures a reproducible defect, records a failing test/command *before* the fix, reruns it *after* the fix, optionally runs the full suite, and writes a verifiable proof bundle.
+PROOFLOOP captures a reproducible defect, records a failing test/command *before* the fix, reruns it *after* the fix, optionally runs the full suite, and writes a proof bundle that can be checked.
 
 This is **Open Core #4** in the CAIN-42 open-core series by FIRME AI CORPORATION.
 
@@ -71,12 +71,21 @@ Verify integrity + proof semantics:
 proofloop verify bundle/
 ```
 
-Verification fails if files are tampered with, if the before step did not fail, if the repro did not pass after, or if the full suite failed.
+Verification fails if a file no longer fits the manifest, if the before step did not fail, if the repro did not pass after, if the two used different commands, or if the full suite failed.
 
 ## What this proves (and what it doesn’t)
 
 **Proves (locally, with evidence):** the named repro command failed before and passed after, and optional full tests passed after.  
 **Does not prove:** the fix is correct for all cases, the tests are good, or the environment was trusted. Pair with [cain42-falsework](https://github.com/cainstudio/cain42-falsework) to detect fake tests.
+
+## Role, tests and limits
+
+- **Role:** records that a named command failed before a fix and passed after it. It works on its own.
+- **Tests:** 10, of which 7 are new. Run `pip install -e . pytest && pytest`.
+- **Fixed on 28 December 2026:** a different command after the fix than before it was accepted as proof, and `verify` accepted a manifest that left files out.
+- **Still open:** bundles are not signed. Someone who invents a record and writes a new bundle gets a valid one. `verify` shows damage and contradictions, not who made the bundle or that the commands really ran.
+
+**Independent checks: none.** All tests are our own. What FIRME AI claims about CAIN-42, with evidence and failures, is kept in one place: [status](https://github.com/cainstudio/cain-42-public-evidence/blob/main/README.md). This repository holds no result of the CAIN-42 research.
 
 ## Open core boundary
 
