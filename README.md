@@ -81,12 +81,14 @@ Verification fails if a file no longer fits the manifest, if the before step did
 ## Role, tests and limits
 
 - **Role:** records that a named command failed before a fix and passed after it. It works on its own.
-- **Tests:** 28. Run `pip install -e . pytest && pytest`.
+- **Tests:** 54. Run `pip install -e . pytest && pytest`.
 - **Fixed on 28 December 2026:** a different command after the fix than before it was accepted as proof, and `verify` accepted a manifest that left files out.
 - **Also fixed, found while preparing Scan 15:** a bundle passed when an exit code was missing, text or `false`, when it held an unlisted file, and when its manifest named a file outside the bundle.
 - **Changed after the Scan 15 audit:** a repeated JSON key and an empty command are refused.
-- **Changed after the Scan 16 audit:** the audit found that a "before" run which never started at all, such as `python3 missing.py` exiting 2 because the file is not there, counted as the reproduced failure and gave `PROVED`. A before run that exits 126 or 127, or whose output says the file or command was not found, is now refused. **This reads the output as text, so a program that prints those words itself is refused too, and one that fails silently in some other way still passes.**
-- **Still open:** bundles are not signed, so a wholly invented bundle, or an edited one with new hashes, passes.
+- **Changed after the Scan 16 audit:** the audit found that a "before" run which never started at all, such as `python3 missing.py` with no such file, counted as the reproduced failure and gave `PROVED`. **That repair was not enough.** The Scan 17 audit got `PROVED` again with `sh MISSING.sh`, a missing pytest file and a failed `cd`.
+- **Changed after the Scan 17 audit:** `record-before` now looks for the script or test file before it runs the command, and `record-before`, `record-after` and `verify` all refuse a run that never started. A link or a folder inside a bundle, and a manifest naming a file twice, are reported.
+- **Still open:** this check is not complete. It looks for the file only when the command begins with a shell, Python, pytest or a similar program and the file is named directly after it. Otherwise it reads the output. A missing script whose error message is hidden behind another command still gives `PROVED`, for example `true; sh MISSING.sh 2>/dev/null`; there is a test that shows it. Read the recorded output yourself.
+- **The price:** a real failure is refused too when the program itself prints words such as "not found" or "No such file". Then use a command that does not print them.
 - **Still open:** bundles are not signed. Someone who invents a record and writes a new bundle gets a valid one. `verify` shows damage and contradictions, not who made the bundle or that the commands really ran.
 
 **Independent checks: none.** All tests are our own. What FIRME AI claims about CAIN-42, with evidence and failures, is kept in one place: [status](https://github.com/cainstudio/cain-42-public-evidence/blob/main/README.md). This repository holds no result of the CAIN-42 research.

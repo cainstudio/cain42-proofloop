@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import hashlib, json, subprocess, time
+import hashlib, json, os, re, shlex, subprocess, time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,8 +22,32 @@ def sha256_obj(obj: Any) -> str:
     return sha256_bytes(canonical(obj))
 
 
+INTERPRETERS = re.compile(r"(?:sh|bash|dash|zsh|ksh|source|\.|cd|python[\d.]*|pypy[\d.]*|pytest|perl|ruby|node|php|Rscript|lua)$")
+
+
+def missing_file(command: str) -> str | None:
+    """The script, test file or folder that the first part of a command names and that does not exist. None if nothing is seen.
+    It looks before the run, so it does not depend on what the shell prints or in which language."""
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True); lexer.whitespace_split = True; words = list(lexer)
+    except ValueError:
+        return None
+    while words and re.match(r"[A-Za-z_]\w*=", words[0]): words = words[1:]
+    if not words or not INTERPRETERS.match(os.path.basename(words[0])): return None
+    shell = re.match(r"(?:sh|bash|dash|zsh|ksh)$", os.path.basename(words[0]))
+    for word in words[1:]:
+        if set(word) <= set("();<>|&"): return None
+        if word.startswith("-"):
+            if word.startswith("--") or re.fullmatch(r"-[efuvxn]+" if shell else r"-[qvxsuBEIbl]+", word): continue      # switches without a value
+            return None                                                                     # -c, -m, -k and unknown ones: no file to look for
+        if re.search(r"[$`*?\[~]", word.split("::")[0]): return None                        # the shell changes this word first
+        return None if os.path.exists(word.split("::")[0]) else word
+    return None
+
+
 def run_cmd(command: str, timeout: int = 300) -> dict[str, Any]:
     t0 = time.time()
+    missing = missing_file(command)
     p = subprocess.run(command, shell=True, text=True, capture_output=True, timeout=timeout)
     dur = round(time.time() - t0, 3)
     def trunc(s: str, n: int = 8000) -> str:
@@ -35,6 +59,8 @@ def run_cmd(command: str, timeout: int = 300) -> dict[str, Any]:
         "duration_s": dur,
         "stdout": trunc(p.stdout),
         "stderr": trunc(p.stderr),
+        "missing_file": missing,
+        "did_not_start": p.returncode != 0 and _says_not_started(p.stderr + p.stdout),      # read before the output is cut
         "ts": now_iso(),
     }
 
@@ -80,7 +106,8 @@ def record_after(case: dict[str, Any], repro_command: str | None = None, full_co
     repro_passed = repro_result["exit_code"] == 0
     full_ok = (full_result is None) or (full_result["exit_code"] == 0)
     same_command = bool(case.get("before")) and case["before"].get("command") == repro_result["command"]
-    case["verdict"] = "PROVED" if (same_command and before_failed and repro_passed and full_ok) else "NOT_PROVED"
+    started = not _never_ran(case.get("before"))
+    case["verdict"] = "PROVED" if (same_command and started and before_failed and repro_passed and full_ok) else "NOT_PROVED"
     return case
 
 
@@ -114,15 +141,24 @@ def write_bundle(case: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
     return manifest
 
 
-NEVER_RAN = ("no such file or directory", "can't open file", "command not found", "not found\n", "cannot find the path")
+NEVER_RAN = ("no such file", "can't open file", "command not found", "not found\n", "cannot find the path", "can't cd to",
+             "file or directory not found", "error: not found:", "no tests ran", "no rule to make target", "requirestack: []",
+             "start directory is not importable", "unable to access jarfile", "could not find or load main class")
+TEST_FILE = re.compile(r"failed to import test module: (\S+).*?no module named '\1'", re.S)      # unittest: the test file itself is missing
+NO_MODULE = re.compile(r"python[\d.]*(?:\.exe)?: no module named ")      # the interpreter itself, not an import inside a program
 
 
 def _never_ran(result: Any) -> bool:
     """True when the recorded command could not start at all. Then its failure proves nothing about the bug."""
     if not isinstance(result, dict): return False
-    if _code(result) in (126, 127): return True
-    text = (str(result.get("stderr", "")) + str(result.get("stdout", ""))).lower()
-    return any(mark in text for mark in NEVER_RAN)
+    if _code(result) in (126, 127) or result.get("missing_file"): return True
+    if result.get("did_not_start"): return True
+    return _says_not_started(str(result.get("stderr", "")) + str(result.get("stdout", "")))
+
+
+def _says_not_started(output: str) -> bool:
+    text = output.lower()
+    return any(mark in text for mark in NEVER_RAN) or bool(NO_MODULE.search(text) or TEST_FILE.search(text))
 
 
 def _code(result: Any) -> int | None:
@@ -147,6 +183,9 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
     out = Path(out_dir)
     issues = []
     manifest_path = out / "manifest.json"
+    links = [n for n in ("manifest.json", "case.json", "summary.json") if (out / n).is_symlink()]
+    if links:
+        return {"ok": False, "issues": [{"type": "link", "path": n, "message": "a bundle holds real files, not links"} for n in links]}
     if not manifest_path.exists():
         return {"ok": False, "issues": [{"type": "missing", "path": "manifest.json"}]}
     data = {}
@@ -162,10 +201,12 @@ def verify_bundle(out_dir: str | Path) -> dict[str, Any]:
     if sha256_obj(m) != claimed:
         issues.append({"type": "manifest_hash", "message": "manifest_sha256 mismatch"})
     listed = {entry.get("path") for entry in manifest.get("files", [])}
+    if len(listed) != len(manifest.get("files", [])):
+        issues.append({"type": "path", "message": "the manifest names a file twice"})
     for name in ("case.json", "summary.json"):
         if name not in listed:
             issues.append({"type": "missing", "path": name, "message": "not listed in the manifest"})
-    for name in sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if not p.is_dir() and p != manifest_path):
+    for name in sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p != manifest_path):      # folders and links too
         if name not in listed:
             issues.append({"type": "unlisted", "path": name, "message": "not listed in the manifest"})
     for entry in manifest.get("files", []):

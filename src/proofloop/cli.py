@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse, json
 from pathlib import Path
-from .core import new_case, record_before, record_after, write_bundle, verify_bundle
+from .core import _never_ran, new_case, record_before, record_after, write_bundle, verify_bundle
 
 
 def _load(path: str) -> dict:
@@ -24,8 +24,10 @@ def cmd_record_before(args):
     case = _load(args.case)
     case = record_before(case, args.repro, timeout=args.timeout)
     _save(args.case, case)
-    print(json.dumps({"ok": True, "verdict": case["verdict"], "before_exit_code": case["before"]["exit_code"]}, indent=2))
-    return 0 if case["before"]["exit_code"] != 0 else 2
+    started = not _never_ran(case["before"]); ok = started and case["before"]["exit_code"] != 0
+    print(json.dumps({"ok": ok, "verdict": case["verdict"], "before_exit_code": case["before"]["exit_code"],
+                      **({} if started else {"error": "the command did not start (missing file or command); this does not reproduce the bug"})}, indent=2))
+    return 0 if ok else 2
 
 
 def cmd_record_after(args):
@@ -55,6 +57,10 @@ def cmd_run(args):
     if case["before"]["exit_code"] == 0:
         _save(args.case, case)
         print(json.dumps({"ok": False, "error": "repro command passed before fix; expected failure", "case": args.case}, indent=2))
+        return 2
+    if _never_ran(case["before"]):
+        _save(args.case, case)
+        print(json.dumps({"ok": False, "error": "the repro command did not start (missing file or command); this does not reproduce the bug", "case": args.case}, indent=2))
         return 2
     case = record_after(case, timeout=args.timeout)
     _save(args.case, case)

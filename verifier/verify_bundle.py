@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Independent bundle verifier (stdlib only)."""
-import json, hashlib, sys
+import json, hashlib, re, sys
 from pathlib import Path
 
 def sha(p:Path): return hashlib.sha256(p.read_bytes()).hexdigest()
 def canon(obj): return json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
 
-NEVER_RAN = ("no such file or directory", "can't open file", "command not found", "not found\n", "cannot find the path")
+NEVER_RAN = ("no such file", "can't open file", "command not found", "not found\n", "cannot find the path", "can't cd to",
+             "file or directory not found", "error: not found:", "no tests ran", "no rule to make target", "requirestack: []",
+             "start directory is not importable", "unable to access jarfile", "could not find or load main class")
+TEST_FILE = re.compile(r"failed to import test module: (\S+).*?no module named '\1'", re.S)      # unittest: the test file itself is missing
+NO_MODULE = re.compile(r"python[\d.]*(?:\.exe)?: no module named ")      # the interpreter itself, not an import inside a program
 
 def never_ran(r):
     """True when the recorded command could not start at all."""
     if not isinstance(r,dict): return False
-    if code(r) in (126,127): return True
-    t=(str(r.get('stderr',''))+str(r.get('stdout',''))).lower(); return any(m in t for m in NEVER_RAN)
+    if code(r) in (126,127) or r.get('missing_file') or r.get('did_not_start'): return True
+    t=(str(r.get('stderr',''))+str(r.get('stdout',''))).lower(); return any(m in t for m in NEVER_RAN) or bool(NO_MODULE.search(t) or TEST_FILE.search(t))
 
 def code(r):
     """The exit code, only if it is a real integer."""
@@ -31,6 +35,8 @@ def load(p):
 def verify(dir_path):
     out=Path(dir_path); issues=[]
     mpath=out/'manifest.json'
+    links=[n for n in ('manifest.json','case.json','summary.json') if (out/n).is_symlink()]
+    if links: return {'ok':False,'issues':[{'type':'link','path':n} for n in links]}
     if not mpath.exists(): return {'ok':False,'issues':[{'type':'missing','path':'manifest.json'}]}
     data={}
     for n in ('manifest.json','case.json','summary.json'):
@@ -41,8 +47,9 @@ def verify(dir_path):
     m=dict(manifest); claimed=m.pop('manifest_sha256',None)
     if hashlib.sha256(canon(m)).hexdigest()!=claimed:
         issues.append({'type':'manifest_hash','message':'manifest_sha256 mismatch'})
+    if len({e.get('path') for e in manifest.get('files',[])})!=len(manifest.get('files',[])): issues.append({'type':'path','message':'the manifest names a file twice'})
     for n in sorted({'case.json','summary.json'}-{e.get('path') for e in manifest.get('files',[])}): issues.append({'type':'missing','path':n,'message':'not listed in the manifest'})
-    for n in sorted({p.relative_to(out).as_posix() for p in out.rglob('*') if not p.is_dir() and p!=mpath}-{e.get('path') for e in manifest.get('files',[])}): issues.append({'type':'unlisted','path':n})
+    for n in sorted({p.relative_to(out).as_posix() for p in out.rglob('*') if p!=mpath}-{e.get('path') for e in manifest.get('files',[])}): issues.append({'type':'unlisted','path':n})
     for e in manifest.get('files',[]):
         if e['path'] not in ('case.json','summary.json'): issues.append({'type':'path','path':e['path']}); continue
         p=out/e['path']
