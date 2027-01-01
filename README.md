@@ -105,3 +105,8 @@ v0.1.0 open-core preview. No AGI claims. No third-party certification claimed.
 ## License
 
 Apache-2.0 © 2026 FIRME AI CORPORATION. See [LICENSE](LICENSE).
+
+
+## January 1, 2027 — Directive 004 evidence
+
+[Proposed evaluation handoff](https://github.com/cainstudio/cain-42-public-evidence/blob/ae943e11b104888554714cc51a96fee5e1ddfad7/evidence/2027-01-01-directive-004/PROOFLOOP.md) · [Fixture and verification](https://github.com/cainstudio/cain-42-public-evidence/blob/ae943e11b104888554714cc51a96fee5e1ddfad7/evidence/2027-01-01-directive-004/README.md). The handoff uses signed result bindings as data and calls for separate evaluator custody; the demonstrated result check was local, not independent. PROOFLOOP runtime was not changed.
