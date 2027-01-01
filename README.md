@@ -123,3 +123,12 @@ Apache-2.0 © 2026 FIRME AI CORPORATION. See [LICENSE](LICENSE).
 ## January 1, 2027 — Directive 004 evidence
 
 [Proposed evaluation handoff](https://github.com/cainstudio/cain-42-public-evidence/blob/ae943e11b104888554714cc51a96fee5e1ddfad7/evidence/2027-01-01-directive-004/PROOFLOOP.md) · [Fixture and verification](https://github.com/cainstudio/cain-42-public-evidence/blob/ae943e11b104888554714cc51a96fee5e1ddfad7/evidence/2027-01-01-directive-004/README.md). The handoff uses signed result bindings as data and calls for separate evaluator custody; the demonstrated result check was local, not independent. PROOFLOOP runtime was not changed.
+
+
+## January 1, 2027 — ClawX and governed research contracts
+
+ClawX ingests the D004 PROOFLOOP-style artifact and checks its result/receipt binding. It remains an inconclusive evaluation projection, not a deployed evaluator integration.
+
+[ClawX prototype and local reproduction](https://github.com/cainstudio/clawx/blob/d43b431f9ac23c983d1ec95d021b305856deabf5/README.md) · [Engineering and acceptance report](https://github.com/cainstudio/clawx/blob/d43b431f9ac23c983d1ec95d021b305856deabf5/docs/directive-007.md) · [Evidence and status registries](https://github.com/cainstudio/clawx/blob/d43b431f9ac23c983d1ec95d021b305856deabf5/institutional/CURRENT_STATUS.json) · [GRSI draft](https://github.com/cainstudio/clawx/blob/d43b431f9ac23c983d1ec95d021b305856deabf5/standards/GRSI-1.0.json).
+
+AGI and sustained second-order RSI are not established. RSI is experimental; Class E remains open. Governed execution remains at Level 3, not Level 4.
