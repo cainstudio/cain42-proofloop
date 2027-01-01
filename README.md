@@ -110,3 +110,10 @@ Apache-2.0 © 2026 FIRME AI CORPORATION. See [LICENSE](LICENSE).
 ## January 1, 2027 — Directive 004 evidence
 
 [Proposed evaluation handoff](https://github.com/cainstudio/cain-42-public-evidence/blob/ae943e11b104888554714cc51a96fee5e1ddfad7/evidence/2027-01-01-directive-004/PROOFLOOP.md) · [Fixture and verification](https://github.com/cainstudio/cain-42-public-evidence/blob/ae943e11b104888554714cc51a96fee5e1ddfad7/evidence/2027-01-01-directive-004/README.md). The handoff uses signed result bindings as data and calls for separate evaluator custody; the demonstrated result check was local, not independent. PROOFLOOP runtime was not changed.
+
+
+## January 1, 2027 — Directive 005 evidence
+
+Directive 004 achieved Level 3 witness-observed completion, not Level 4. The witness and evaluator shared one administrator. MCPGate demonstrated one harmless governed operation, not a customer production deployment. The compromised-executor and out-of-band execution risks remain unresolved.
+
+The local fixture binds an evaluator result and observed output to a checkpoint; it does not modify the PROOFLOOP runtime or independently validate outcomes. [Directive 005 fixture and reproduction instructions](https://github.com/cainstudio/cain-42-public-evidence/blob/9c38976da41465c2f224f69bf8360aeb01cd31d9/evidence/2027-01-01-directive-005/README.md). Local source seal `496036fe06841e425b0c22d835351b7795b93f88` (code not included); public evidence manifest SHA-256 `06ad398b2c22ed38dee955c9f63a909a08b84043fe1980843e5a927dd57d849e`.
